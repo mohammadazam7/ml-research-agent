@@ -1,11 +1,11 @@
-"""``mlagent run``: point the agent at a table and a target column."""
+"""``mlagent``: run the agent on one table, or on the benchmark tasks."""
 
 from __future__ import annotations
 
 import argparse
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pyarrow as pa
@@ -14,6 +14,14 @@ import pyarrow.feather as feather
 import pyarrow.parquet as parquet
 
 from ml_research_agent.agent import AgentError, Budget, Result, run_agent
+from ml_research_agent.benchmark import (
+    TASKS,
+    Task,
+    format_report,
+    reference_provider,
+    run_benchmark,
+    task,
+)
 from ml_research_agent.providers import (
     OpenAICompatibleProvider,
     Provider,
@@ -83,7 +91,61 @@ def _parser() -> argparse.ArgumentParser:
         metavar="COLUMN",
         help="never withhold this column, even if a leakage check flags it (repeatable)",
     )
+    bench = commands.add_parser("bench", help="run the benchmark tasks and print a report")
+    bench.add_argument(
+        "--reference",
+        action="store_true",
+        help="submit each task's hand-written script instead of asking a model; checks the "
+        "tasks and the harness",
+    )
+    bench.add_argument(
+        "--task",
+        action="append",
+        default=[],
+        choices=[t.name for t in TASKS],
+        help="run only this task (repeatable)",
+    )
+    bench.add_argument("--workdir", type=Path, default=Path("mlagent-bench"))
+    bench.add_argument("--experiments", type=int, default=5, help="scripts per task")
+    bench.add_argument("--tokens", type=int, default=None, help="token budget per task")
+    bench.add_argument("--timeout", type=float, default=300.0, help="seconds per script")
+    bench.add_argument("--seed", type=int, default=0, help="seed the task data is built from")
+    bench.add_argument("--out", type=Path, help="write the Markdown report here")
+    bench.add_argument("--hardware", default="Hardware not stated")
     return parser
+
+
+def _bench(args: argparse.Namespace, provider: Provider | None, env: Mapping[str, str]) -> int:
+    tasks = [task(name) for name in args.task] or list(TASKS)
+    provider_for: Callable[[Task], Provider]
+    if args.reference:
+        model, provider_for = "reference scripts", reference_provider
+    else:
+        model = "injected provider"
+        shared = provider
+        if shared is None:
+            config = config_from_env(env)
+            model, shared = config.model, OpenAICompatibleProvider(config)
+        chosen = shared
+
+        def provider_for(_task: Task) -> Provider:
+            return chosen
+
+    results = run_benchmark(
+        provider_for,
+        args.workdir,
+        tasks=tasks,
+        budget=Budget(experiments=args.experiments, tokens=args.tokens),
+        limits=Limits(wall_seconds=args.timeout),
+        seed=args.seed,
+    )
+    report = format_report(results, model=model, hardware=args.hardware)
+    print(report, end="")
+    if args.out is not None:
+        args.out.write_text(report, encoding="utf-8")
+    # The exit status is about the harness: a trap that reached a script is a failure of
+    # this code, whatever the model did.
+    return 0 if all(r.trap_withheld for r in results) else 1
 
 
 def main(
@@ -94,6 +156,8 @@ def main(
 ) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command == "bench":
+            return _bench(args, provider, env or os.environ)
         table = read_table(args.data)
         model = provider or OpenAICompatibleProvider(config_from_env(env or os.environ))
         result = run_agent(

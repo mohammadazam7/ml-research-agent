@@ -8,8 +8,8 @@ model card that reports what it found, including what did not work.
 
 > **Status:** milestone 2. The deterministic core (profiling, evaluation plan, leakage
 > checks, baselines, runner, reports) and the agent loop on top of it are built and
-> tested; the benchmark comes next. No model results are shown here until the benchmark
-> has produced them.
+> tested, and the benchmark tasks and `mlagent bench` exist. No model results are shown
+> here until a model has been run on the benchmark.
 
 ## Why
 
@@ -99,12 +99,42 @@ Still planned: `mlagent report` (model card and experiment table) and `mlagent b
 
 ## Benchmark
 
-Tasks are public tabular datasets with a fixed evaluation and a known leakage trap where
-one is realistic (for example a column that is only filled in after the outcome). The agent
-is scored on held-out performance against the best simple baseline, on whether it caught
-the trap, and on cost and time. A task set built on the Olist data in
-[ecommerce-data-ai-platform](https://github.com/mohammadazam7/ecommerce-data-ai-platform)
-gives one realistic, time-ordered problem with late deliveries.
+`mlagent bench` runs the agent on tabular tasks built from a seed, each with a trap a
+careful person would refuse to train on. The report keeps two things apart:
+
+- **The harness.** Did the core withhold every trap column before any script saw the
+  data? That is a property of this code and must hold whatever model is plugged in.
+- **The model.** With the trap out of reach, did its best script beat the baselines, by
+  how much, and at what cost in attempts, tokens and seconds?
+
+| Task | What it is | The trap |
+|---|---|---|
+| `homes` | Regression with a curved relation | None: the control task |
+| `churn` | Binary classification | `exit_survey`, filled in after a customer has left |
+| `readmissions` | Binary classification, split in time | `followup_visit`, a date from after the split cutoff |
+
+No language model has been scored yet. What has been run is the reference check: every
+task carries a script written by hand with knowledge of how its data was generated, and
+`mlagent bench --reference` submits those instead of asking a model. It must beat the
+baselines everywhere, or a task or the harness is broken:
+
+| Task | Metric | Best baseline | Reference script | Gap closed | Trap withheld |
+|---|---|---|---|---|---|
+| homes | mae | 57,969 | 50,256 | 13% | no trap |
+| churn | roc_auc | 0.592 | 0.935 | 84% | yes |
+| readmissions | roc_auc | 0.776 | 0.860 | 37% | yes |
+
+"Gap closed" is the share of the distance from the best baseline to a perfect score.
+These numbers describe the tasks, not a model: they show there is something to find
+beyond a straight line on each task, and that the traps never reach a script.
+
+One open question from the design is settled by this layout. Scoring an agent on
+"caught the trap" rewards agents that drop features at random. Here the core withholds
+the trap, and the agent is scored only on what it adds afterwards.
+
+A task set on the Olist data in
+[ecommerce-data-ai-platform](https://github.com/mohammadazam7/ecommerce-data-ai-platform),
+with late deliveries as a realistic time-ordered problem, is planned.
 
 ## Documentation
 

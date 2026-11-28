@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `mlagent bench`: three tabular tasks with planted traps, a report that separates the
+  harness check (traps withheld) from what the model added, and `--reference` to run
+  hand-written scripts that must beat the baselines on every task.
 - The agent loop and `mlagent run`: a model proposes experiment scripts, the runner
   executes them and the judge scores them, within a budget of experiments and tokens.
 - The judge: scripts receive a file with the test answers removed and write

@@ -85,3 +85,5 @@ aggregates only, and run directories stay local unless the user exports them.
 
 - Which local model can write useful training code on a laptop CPU for the demo.
 - How to score "caught the leakage trap" without rewarding agents that drop every feature.
+  Settled in the benchmark: the core withholds the trap and reports that per task; the
+  agent is scored only on what it adds over the baselines afterwards.

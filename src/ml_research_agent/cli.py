@@ -18,9 +18,11 @@ from ml_research_agent.benchmark import (
     TASKS,
     Task,
     format_report,
+    format_trap_cost,
     reference_provider,
     run_benchmark,
     task,
+    trap_cost,
 )
 from ml_research_agent.providers import (
     OpenAICompatibleProvider,
@@ -99,6 +101,12 @@ def _parser() -> argparse.ArgumentParser:
         "tasks and the harness",
     )
     bench.add_argument(
+        "--trap-cost",
+        action="store_true",
+        help="no model: score a careless script with each trap column deliberately kept, "
+        "next to the honest reference",
+    )
+    bench.add_argument(
         "--task",
         action="append",
         default=[],
@@ -117,6 +125,16 @@ def _parser() -> argparse.ArgumentParser:
 
 def _bench(args: argparse.Namespace, provider: Provider | None, env: Mapping[str, str]) -> int:
     tasks = [task(name) for name in args.task] or list(TASKS)
+    if args.trap_cost:
+        report = format_trap_cost(
+            trap_cost(
+                args.workdir, tasks=tasks, limits=Limits(wall_seconds=args.timeout), seed=args.seed
+            )
+        )
+        print(report, end="")
+        if args.out is not None:
+            args.out.write_text(report, encoding="utf-8")
+        return 0
     provider_for: Callable[[Task], Provider]
     if args.reference:
         model, provider_for = "reference scripts", reference_provider

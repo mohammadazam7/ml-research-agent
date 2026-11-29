@@ -165,3 +165,55 @@ def test_bench_command_with_a_model_needs_the_endpoint(
         main(["bench", "--task", "homes", "--workdir", str(tmp_path / "w")], provider=provider) == 0
     )
     assert "# mlagent benchmark: injected provider" in capsys.readouterr().out
+
+
+def test_a_column_that_gives_the_answer_away_is_worth_a_perfect_score(tmp_path: Path) -> None:
+    from ml_research_agent.benchmark import trap_cost
+
+    (cost,) = trap_cost(tmp_path, tasks=[task("churn")])
+    assert (cost.task, cost.trap, cost.metric) == ("churn", ("exit_survey",), "roc_auc")
+    assert cost.careless == pytest.approx(1.0)
+    assert 0.85 < cost.honest < 0.99
+    assert cost.inflation == pytest.approx(1.0 - cost.honest)
+    # The careless script really did get the column, and the honest one did not.
+    careless = feather.read_table(next((tmp_path / "churn" / "careless").glob("*.feather")))
+    honest = feather.read_table(next((tmp_path / "churn" / "honest").glob("*.feather")))
+    assert "exit_survey" in careless.column_names and "exit_survey" not in honest.column_names
+
+
+def test_a_column_from_the_future_can_be_worth_nothing_and_is_still_withheld(
+    tmp_path: Path, reference: dict[str, TaskResult]
+) -> None:
+    from ml_research_agent.benchmark import trap_cost
+
+    (cost,) = trap_cost(tmp_path, tasks=[task("readmissions")])
+    assert cost.careless is not None and cost.inflation is not None
+    assert abs(cost.inflation) < 0.02
+    assert cost.honest == pytest.approx(reference["readmissions"].best)
+    assert reference["readmissions"].trap_withheld
+
+
+def test_tasks_without_a_trap_are_left_out_and_a_failed_script_is_reported(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from ml_research_agent.benchmark import format_trap_cost, trap_cost
+
+    assert trap_cost(tmp_path / "a", tasks=[task("homes")]) == []
+    broken = replace(task("churn"), careless=HEADER + "\nraise SystemExit(3)\n")
+    (cost,) = trap_cost(tmp_path / "b", tasks=[broken])
+    assert cost.careless is None and cost.inflation is None
+    text = format_trap_cost([cost])
+    assert text.splitlines()[2].endswith("| failed | n/a |")
+
+
+def test_bench_command_reports_the_trap_cost_without_a_model(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "cost.md"
+    code = main(["bench", "--trap-cost", "--workdir", str(tmp_path / "work"), "--out", str(out)])
+    printed = capsys.readouterr().out
+    assert code == 0 and printed == out.read_text()
+    rows = printed.splitlines()
+    assert rows[0].startswith("| Task | Trap | Metric | Honest reference |")
+    assert [row.split("|")[1].strip() for row in rows[2:]] == ["churn", "readmissions"]
+    assert "| 1.0000 | +0." in rows[2]

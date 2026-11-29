@@ -95,7 +95,7 @@ The model writes experiment scripts. It does not decide what counts:
 - Every script, its predictions and a log line with the judge's score are kept in the
   run directory.
 
-Still planned: `mlagent report` (model card and experiment table) and `mlagent bench`.
+Still planned: `mlagent report` (model card and experiment table).
 
 ## Benchmark
 
@@ -127,6 +127,26 @@ baselines everywhere, or a task or the harness is broken:
 "Gap closed" is the share of the distance from the best baseline to a perfect score.
 These numbers describe the tasks, not a model: they show there is something to find
 beyond a straight line on each task, and that the traps never reach a script.
+
+### What the traps are worth
+
+`mlagent bench --trap-cost` asks what withholding buys. For each trap it scores a
+careless script, written to lean on the trap column, with that column deliberately
+handed over, next to the honest reference on the same split and test rows:
+
+| Task | Trap | Metric | Honest reference | Careless script, trap kept | Difference |
+|---|---|---|---|---|---|
+| churn | exit_survey | roc_auc | 0.9347 | 1.0000 | +0.0653 |
+| readmissions | followup_visit | roc_auc | 0.8595 | 0.8575 | -0.0019 |
+
+The two traps are different kinds. `exit_survey` gives the answer away: a script that
+reads only that column scores a perfect 1.0, a number nobody could reproduce on a
+customer who has not left yet. `followup_visit` gives nothing away: adding it to a
+fitted model leaves the score where it was (seeds 1 to 3 give +0.07, +0.04 and +0.06 on
+churn and -0.004, -0.001 and 0.000 on readmissions). It is withheld because the date
+does not exist when a prediction would be made, so a model trained on it could not be
+run, and removing it costs nothing. A harness that only looked for suspiciously
+predictive columns would catch the first and miss the second.
 
 One open question from the design is settled by this layout. Scoring an agent on
 "caught the trap" rewards agents that drop features at random. Here the core withholds

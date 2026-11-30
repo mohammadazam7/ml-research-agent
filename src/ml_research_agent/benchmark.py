@@ -56,6 +56,7 @@ class Task:
     target: str
     trap: tuple[str, ...]  # columns that give the answer away and must be withheld
     reference: str  # a hand-written script that beats the baselines honestly
+    careless: str | None = None  # a script that leans on the trap, for ``trap_cost``
 
     def table(self, seed: int = 0) -> pa.Table:
         return self.build(seed)
@@ -142,6 +143,10 @@ write(x[test] @ weights)
         + """
 write(1.6 * column("usage")[test] ** 2 + 0.5 * column("tickets")[test])
 """,
+        careless=HEADER
+        + """
+write(np.array(table["exit_survey"].to_pylist())[test] == "sent")
+""",
     ),
     Task(
         name="readmissions",
@@ -152,6 +157,21 @@ write(1.6 * column("usage")[test] ** 2 + 0.5 * column("tickets")[test])
         reference=HEADER
         + """
 write(0.05 * (column("nights")[test] - 7) ** 2 + 0.03 * column("age")[test])
+""",
+        careless=HEADER
+        + """
+def days(name):
+    return table[name].to_numpy().astype("datetime64[D]").astype(float)
+
+
+gap = days("followup_visit") - days("admitted")
+x = np.column_stack(
+    [(column("nights") - 7) ** 2, column("age"), gap, days("followup_visit"), np.ones(len(side))]
+)
+x = (x - x[train].mean(axis=0)) / np.where(x[train].std(axis=0) > 0, x[train].std(axis=0), 1.0)
+x[:, -1] = 1.0
+weights, *_ = np.linalg.lstsq(x[train], column("readmitted")[train], rcond=None)
+write(x[test] @ weights)
 """,
     ),
 )
@@ -250,6 +270,86 @@ def run_benchmark(
         )
         results.append(summarise(chosen, outcome, clock() - started))
     return results
+
+
+@dataclass(frozen=True)
+class TrapCost:
+    """What a task's trap is worth to a script that is allowed to use it."""
+
+    task: str
+    trap: tuple[str, ...]
+    metric: str
+    honest: float  # the reference script, trap withheld
+    careless: float | None  # the careless script with the trap handed over; None if it failed
+
+    @property
+    def inflation(self) -> float | None:
+        return None if self.careless is None else self.careless - self.honest
+
+
+def trap_cost(
+    workdir: Path,
+    *,
+    tasks: Sequence[Task] = TASKS,
+    limits: Limits | None = None,
+    seed: int = 0,
+) -> list[TrapCost]:
+    """Score each task's careless script with the trap columns deliberately kept.
+
+    The benchmark normally shows that the trap never reaches a script. This shows what
+    that is worth: the score a script would have claimed had the column been left in,
+    next to the score of the honest reference on the same split and the same test rows.
+    The two are not always far apart. A column can be withheld because it gives the
+    answer away, or only because it would not exist when a prediction is made; the
+    second kind is still wrong to train on, and costs nothing to remove.
+    """
+    costs = []
+    for chosen in tasks:
+        if chosen.careless is None:
+            continue
+        table = chosen.table(seed)
+        honest = run_agent(
+            table,
+            chosen.target,
+            reference_provider(chosen),
+            workdir=workdir / chosen.name / "honest",
+            limits=limits,
+        )
+        handed_over = run_agent(
+            table,
+            chosen.target,
+            ScriptedProvider([f"```python\n{chosen.careless}```", "STOP"]),
+            workdir=workdir / chosen.name / "careless",
+            limits=limits,
+            keep=chosen.trap,
+        )
+        if honest.best is None or honest.best.value is None:
+            raise RuntimeError(f"the reference script for {chosen.name} was not scored")
+        costs.append(
+            TrapCost(
+                chosen.name,
+                chosen.trap,
+                honest.metric,
+                honest.best.value,
+                handed_over.best.value if handed_over.best is not None else None,
+            )
+        )
+    return costs
+
+
+def format_trap_cost(costs: Sequence[TrapCost]) -> str:
+    lines = [
+        "| Task | Trap | Metric | Honest reference | Careless script, trap kept | Difference |",
+        "|---|---|---|---|---|---|",
+    ]
+    for c in costs:
+        careless = "failed" if c.careless is None else f"{c.careless:.4f}"
+        difference = "n/a" if c.inflation is None else f"{c.inflation:+.4f}"
+        lines.append(
+            f"| {c.task} | {', '.join(c.trap)} | {c.metric} | {c.honest:.4f} | {careless} "
+            f"| {difference} |"
+        )
+    return "\n".join(lines) + "\n"
 
 
 def format_report(results: Sequence[TaskResult], *, model: str, hardware: str) -> str:

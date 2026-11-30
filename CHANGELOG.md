@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `mlagent bench --trap-cost`: scores a careless script with each trap column
+  deliberately kept, next to the honest reference, to show what withholding is worth.
 - `mlagent bench`: three tabular tasks with planted traps, a report that separates the
   harness check (traps withheld) from what the model added, and `--reference` to run
   hand-written scripts that must beat the baselines on every task.

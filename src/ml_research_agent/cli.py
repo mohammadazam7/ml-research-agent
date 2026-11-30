@@ -30,6 +30,7 @@ from ml_research_agent.providers import (
     ProviderError,
     config_from_env,
 )
+from ml_research_agent.report import render
 from ml_research_agent.runner import Limits
 
 EXIT_BEATS_BASELINES = 0
@@ -79,6 +80,10 @@ def _parser() -> argparse.ArgumentParser:
         description="An agent that writes experiment scripts; the core runs and judges them.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    report = commands.add_parser("report", help="write the report of a finished run")
+    report.add_argument("workdir", type=Path, help="the working folder of 'mlagent run'")
+    report.add_argument("--out", type=Path, help="write the Markdown here instead of printing it")
+
     run = commands.add_parser("run", help="run the agent on one table")
     run.add_argument("data", type=Path, help="a .csv, .parquet or .feather file")
     run.add_argument("--target", required=True, help="the column to predict")
@@ -176,6 +181,14 @@ def main(
     try:
         if args.command == "bench":
             return _bench(args, provider, env or os.environ)
+        if args.command == "report":
+            text = render(args.workdir)
+            if args.out is None:
+                print(text, end="")
+            else:
+                args.out.write_text(text, encoding="utf-8")
+                print(f"report written to {args.out}")
+            return 0
         table = read_table(args.data)
         model = provider or OpenAICompatibleProvider(config_from_env(env or os.environ))
         result = run_agent(

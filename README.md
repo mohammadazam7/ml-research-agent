@@ -95,7 +95,26 @@ The model writes experiment scripts. It does not decide what counts:
 - Every script, its predictions and a log line with the judge's score are kept in the
   run directory.
 
-Still planned: `mlagent report` (model card and experiment table).
+`mlagent report WORKDIR` turns a finished run into a Markdown report from the files the
+run left behind: the result against the baselines, how the data was split and why, what
+was withheld and why, every experiment with its status and score, the best script as it
+was run, and a section on what the report does not show (one split, one seed, and a
+best score chosen on the rows it is reported on). It calls no model and adds nothing
+that is not in those files. For the churn task's reference script it begins:
+
+```text
+# Predicting `churned`
+
+Best experiment: attempt 1 with roc_auc 0.9347 on the held-out rows (higher is better).
+It beats every baseline. The run stopped because the model had nothing better to try.
+
+## How it was evaluated
+
+- Split: random, 20% of rows held out, seed 0.
+- Why: two classes of comparable size: area under the ROC curve.
+- Why: no time or entity column found: a seeded random split, stratified by the target.
+- 960 training rows and 240 test rows.
+```
 
 ## Benchmark
 

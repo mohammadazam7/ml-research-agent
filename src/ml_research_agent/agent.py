@@ -26,6 +26,7 @@ from ml_research_agent.judge import PREDICTIONS_FILE, Judge, Withheld
 from ml_research_agent.plan import Plan, plan, split
 from ml_research_agent.profile import profile
 from ml_research_agent.providers import Message, Provider, ProviderError
+from ml_research_agent.report import write_summary
 from ml_research_agent.runner import Limits, RunLog, Status, run_script
 
 STOP_WORD = "STOP"
@@ -228,7 +229,7 @@ def run_agent(
         )
 
     beats = best is not None and best.value is not None and _better(best.value, bar, higher)
-    return Result(
+    result = Result(
         plan=chosen,
         leakage=report,
         withheld=judge.withheld,
@@ -240,3 +241,5 @@ def run_agent(
         input_tokens=used_in,
         output_tokens=used_out,
     )
+    write_summary(result, target, workdir)
+    return result

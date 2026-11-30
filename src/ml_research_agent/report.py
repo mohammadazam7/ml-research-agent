@@ -1,135 +1,183 @@
-"""Calibration and slice reports for a binary classifier's scores on the test rows.
+"""Turn a finished run into a report someone else can check.
 
-A single headline metric hides two things the agent has to look at before it trusts a
-model: whether its scores can be read as probabilities, and whether it is much worse on
-some part of the data than on the whole.
+``run_agent`` leaves three things in its working folder: ``runs.jsonl`` (one line per
+script that ran), one folder per attempt with the script and its predictions, and,
+written by this module, ``summary.json``: how the data was split and why, what was
+withheld from the scripts and why, the baselines, and every attempt with its score.
 
-Calibration
-    Test rows are put into equal-width score bins. For each bin the report gives the
-    mean score, the observed positive rate and the row count. Expected calibration
-    error (ECE) is the row-weighted mean gap between the two; the Brier score is the
-    mean squared error of the scores as probabilities.
-
-Slices
-    For each categorical column given, the metric is recomputed on the rows with each
-    value. A slice is flagged when it has at least ``MIN_SLICE_ROWS`` rows and its score
-    is worse than the overall score by more than ``SLICE_GAP``. Small slices are listed
-    but never flagged, because their scores are mostly noise.
+``render`` reads those back and writes Markdown. It adds nothing that is not in the
+files: no model is called, and no sentence describes the best script beyond showing it.
+The report says what a reader should not conclude from it (one split, one seed, no
+interval on the score), because a model card that only lists strengths is an advert.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
-import numpy as np
+from ml_research_agent.baselines import HIGHER_IS_BETTER
 
-from ml_research_agent.baselines import BaselineError
+if TYPE_CHECKING:
+    from ml_research_agent.agent import Result
 
-MIN_SLICE_ROWS = 30
-SLICE_GAP = 0.05
-
-
-@dataclass(frozen=True)
-class Bin:
-    low: float
-    high: float
-    rows: int
-    mean_score: float
-    positive_rate: float
+SUMMARY = "summary.json"
 
 
-@dataclass(frozen=True)
-class Calibration:
-    bins: tuple[Bin, ...]
-    expected_calibration_error: float
-    brier: float
+class ReportError(ValueError):
+    """The folder does not hold a finished run."""
 
 
-@dataclass(frozen=True)
-class Slice:
-    column: str
-    value: str
-    rows: int
-    score: float | None  # None when the metric is undefined on the slice (one class only)
-    flagged: bool
+def summary(result: Result, target: str) -> dict[str, Any]:
+    """Everything the report needs, as plain JSON values."""
+    plan = result.plan
+    return {
+        "target": target,
+        "metric": plan.metric,
+        "higher_is_better": HIGHER_IS_BETTER[plan.metric],
+        "split": {
+            "strategy": plan.strategy.value,
+            "column": plan.column,
+            "test_share": plan.test_share,
+            "seed": plan.seed,
+            "reasons": list(plan.reasons),
+        },
+        "withheld": [{"column": w.column, "reason": w.reason} for w in result.withheld],
+        "baselines": [
+            {
+                "baseline": s.baseline,
+                "value": s.value,
+                "train_rows": s.train_rows,
+                "test_rows": s.test_rows,
+                "features": s.features,
+            }
+            for s in result.baselines
+        ],
+        "attempts": [
+            {
+                "number": a.number,
+                "status": a.status,
+                "value": a.value,
+                "seconds": a.seconds,
+                "run_id": a.run_id,
+            }
+            for a in result.attempts
+        ],
+        "best": None if result.best is None else result.best.number,
+        "beats_baselines": result.beats_baselines,
+        "stopped": result.stopped,
+        "input_tokens": result.input_tokens,
+        "output_tokens": result.output_tokens,
+    }
 
 
-def calibration(positive: np.ndarray, score: np.ndarray, bins: int = 10) -> Calibration:
-    """Reliability bins, ECE and Brier score for scores in [0, 1]."""
-    if len(score) == 0:
-        raise BaselineError("calibration needs at least one row")
-    if np.any(score < 0) or np.any(score > 1):
-        raise BaselineError("calibration needs scores between 0 and 1")
-    if bins < 1:
-        raise BaselineError("bins must be at least 1")
-    edges = np.linspace(0.0, 1.0, bins + 1)
-    # A score of exactly 1.0 belongs in the last bin.
-    index = np.minimum((score * bins).astype(int), bins - 1)
-    out = []
-    gap = 0.0
-    for b in range(bins):
-        rows = index == b
-        n = int(rows.sum())
-        if n == 0:
-            continue
-        mean_score = float(score[rows].mean())
-        rate = float(positive[rows].mean())
-        gap += n * abs(mean_score - rate)
-        out.append(Bin(float(edges[b]), float(edges[b + 1]), n, mean_score, rate))
-    brier = float(np.mean((score - positive.astype(float)) ** 2))
-    return Calibration(tuple(out), gap / len(score), brier)
+def write_summary(result: Result, target: str, workdir: Path) -> Path:
+    path = workdir / SUMMARY
+    path.write_text(json.dumps(summary(result, target), indent=2) + "\n", encoding="utf-8")
+    return path
 
 
-def slices(
-    columns: dict[str, Sequence[object]],
-    positive: np.ndarray,
-    score: np.ndarray,
-    metric: Callable[[np.ndarray, np.ndarray], float],
-    *,
-    higher_is_better: bool = True,
-) -> tuple[float, list[Slice]]:
-    """The overall metric and the metric on each value of each column, worst first."""
-    overall = metric(positive, score)
-    found = []
-    for name, values in columns.items():
-        if len(values) != len(score):
-            raise BaselineError(f"{name} has {len(values)} values for {len(score)} rows")
-        labels = np.array(["(missing)" if v is None else str(v) for v in values], dtype=object)
-        for value in sorted(set(labels)):
-            rows = labels == value
-            n = int(rows.sum())
-            try:
-                value_score: float | None = metric(positive[rows], score[rows])
-            except BaselineError:
-                value_score = None
-            worse = value_score is not None and (
-                overall - value_score > SLICE_GAP
-                if higher_is_better
-                else value_score - overall > SLICE_GAP
-            )
-            found.append(Slice(name, value, n, value_score, n >= MIN_SLICE_ROWS and worse))
-
-    def badness(s: Slice) -> float:
-        if s.score is None:
-            return -np.inf
-        return overall - s.score if higher_is_better else s.score - overall
-
-    return overall, sorted(found, key=badness, reverse=True)
+def _number(value: float | None) -> str:
+    return "" if value is None else f"{value:.4f}"
 
 
-def format_report(cal: Calibration, overall: float, found: list[Slice], metric: str) -> str:
-    """A plain-text report the agent can read back and a person can skim."""
-    lines = [
-        f"Calibration: ECE {cal.expected_calibration_error:.3f}, Brier {cal.brier:.3f}",
-        "  score bin    rows  mean score  positive rate",
+def render(workdir: Path) -> str:
+    """The Markdown report for the run in ``workdir``."""
+    path = workdir / SUMMARY
+    try:
+        s = json.loads(path.read_text(encoding="utf-8"))
+        split, metric = s["split"], s["metric"]
+        attempts, baselines = s["attempts"], s["baselines"]
+        best = next((a for a in attempts if a["number"] == s["best"]), None)
+        s["higher_is_better"], s["withheld"], s["stopped"], s["beats_baselines"]
+        s["input_tokens"], s["output_tokens"], s["target"]
+    except FileNotFoundError:
+        raise ReportError(f"no {SUMMARY} in {workdir}; run 'mlagent run' there first") from None
+    except (json.JSONDecodeError, KeyError, TypeError) as err:
+        raise ReportError(f"{path} is not a run summary: {err!r}") from None
+
+    direction = "higher" if s["higher_is_better"] else "lower"
+    lines = [f"# Predicting `{s['target']}`", ""]
+    if best is None:
+        lines.append(
+            f"No experiment produced a valid score. The run stopped because {s['stopped']}."
+        )
+    else:
+        verdict = "beats" if s["beats_baselines"] else "does not beat"
+        lines.append(
+            f"Best experiment: attempt {best['number']} with {metric} {best['value']:.4f} on the "
+            f"held-out rows ({direction} is better). It {verdict} every baseline. "
+            f"The run stopped because {s['stopped']}."
+        )
+
+    by = f" on `{split['column']}`" if split["column"] else ""
+    lines += [
+        "",
+        "## How it was evaluated",
+        "",
+        f"- Split: {split['strategy']}{by}, {split['test_share']:.0%} of rows held out, "
+        f"seed {split['seed']}.",
     ]
-    for b in cal.bins:
-        span = f"{b.low:.1f} to {b.high:.1f}"
-        lines.append(f"  {span}  {b.rows:5d}  {b.mean_score:10.3f}  {b.positive_rate:13.3f}")
-    lines.append(f"Slices: overall {metric} {overall:.3f}")
-    for s in found:
-        shown = "n/a" if s.score is None else f"{s.score:.3f}"
-        mark = "  worse" if s.flagged else ""
-        lines.append(f"  {s.column}={s.value}  rows {s.rows}  {metric} {shown}{mark}")
-    return "\n".join(lines)
+    lines += [f"- Why: {reason}." for reason in split["reasons"]]
+    if baselines:
+        first = baselines[0]
+        lines.append(
+            f"- {first['train_rows']:,} training rows and {first['test_rows']:,} test rows."
+        )
+    lines.append(
+        "- Scripts never saw the test targets. Each wrote predictions and the score was "
+        "computed outside the script."
+    )
+
+    lines += ["", "## Withheld from the scripts", ""]
+    if s["withheld"]:
+        lines += ["| Column | Why |", "|---|---|"]
+        lines += [f"| `{w['column']}` | {w['reason']} |" for w in s["withheld"]]
+    else:
+        lines.append("Nothing was withheld.")
+
+    lines += ["", "## Baselines", "", f"| Baseline | {metric} | Features |", "|---|---|---|"]
+    lines += [f"| {b['baseline']} | {b['value']:.4f} | {b['features']} |" for b in baselines]
+
+    lines += [
+        "",
+        "## Experiments",
+        "",
+        f"| Attempt | Status | {metric} | Seconds | Run |",
+        "|---|---|---|---|---|",
+    ]
+    for a in attempts:
+        mark = " (best)" if best is not None and a["number"] == best["number"] else ""
+        run = (a["run_id"] or "")[:8]
+        lines.append(
+            f"| {a['number']}{mark} | {a['status']} | {_number(a['value'])} | {a['seconds']:.1f} "
+            f"| {run} |"
+        )
+    scored = sum(a["status"] == "scored" for a in attempts)
+    lines += [
+        "",
+        f"{len(attempts)} experiment{'' if len(attempts) == 1 else 's'}, {scored} scored. "
+        f"Tokens: {s['input_tokens']:,} in, {s['output_tokens']:,} out.",
+    ]
+
+    if best is not None:
+        script = workdir / f"attempt_{best['number']:02d}" / "experiment.py"
+        lines += ["", "## The best script", ""]
+        if script.is_file():
+            lines += ["```python", script.read_text(encoding="utf-8").rstrip(), "```"]
+        else:
+            lines.append(f"`{script.name}` is no longer in the run folder.")
+
+    lines += [
+        "",
+        "## What this does not show",
+        "",
+        "- One split and one seed. The score has no interval; a different split would move it.",
+        "- The best attempt was chosen on the same held-out rows it is reported on, so the "
+        "score is optimistic by an amount that grows with the number tried "
+        f"({len(attempts)} here).",
+        "- Nothing here checks fairness across groups, drift over time, or cost at "
+        "prediction time.",
+    ]
+    return "\n".join(lines) + "\n"

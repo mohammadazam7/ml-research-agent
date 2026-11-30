@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `mlagent report`: a Markdown report of a finished run, read from the run folder. Runs
+  now also write `summary.json` (split, withheld columns, baselines, attempts).
 - `mlagent bench --trap-cost`: scores a careless script with each trap column
   deliberately kept, next to the honest reference, to show what withholding is worth.
 - `mlagent bench`: three tabular tasks with planted traps, a report that separates the

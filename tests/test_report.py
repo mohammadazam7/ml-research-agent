@@ -1,108 +1,90 @@
-import numpy as np
+import json
+from pathlib import Path
+
 import pytest
 
-from ml_research_agent.baselines import BaselineError, mae, roc_auc
-from ml_research_agent.report import calibration, format_report, slices
+from ml_research_agent.agent import run_agent
+from ml_research_agent.benchmark import HEADER, reference_provider, task
+from ml_research_agent.cli import main
+from ml_research_agent.providers import ScriptedProvider
+from ml_research_agent.report import SUMMARY, ReportError, render
+
+BROKEN = f"```python\n{HEADER}\nraise SystemExit(3)\n```"
 
 
-def test_perfectly_calibrated_scores_have_no_gap() -> None:
-    # Within each bin, the share of positives equals the score.
-    score = np.array([0.25] * 4 + [0.75] * 4)
-    positive = np.array([True, False, False, False, True, True, True, False])
-    cal = calibration(positive, score, bins=2)
-    assert cal.expected_calibration_error == pytest.approx(0.0)
-    assert [(b.rows, b.positive_rate) for b in cal.bins] == [(4, 0.25), (4, 0.75)]
+@pytest.fixture(scope="module")
+def churn_run(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A real run on the churn task: one failed script, then the reference script."""
+    workdir = tmp_path_factory.mktemp("churn")
+    chosen = task("churn")
+    good = f"```python\n{chosen.reference}```"
+    run_agent(
+        chosen.table(0), chosen.target, ScriptedProvider([BROKEN, good, "STOP"]), workdir=workdir
+    )
+    return workdir
 
 
-def test_overconfident_scores_show_their_gap() -> None:
-    score = np.array([0.9] * 10)
-    positive = np.array([True] * 6 + [False] * 4)
-    cal = calibration(positive, score, bins=10)
-    assert cal.expected_calibration_error == pytest.approx(0.3)
-    assert cal.brier == pytest.approx((6 * 0.01 + 4 * 0.81) / 10)
-    [only] = cal.bins
-    assert (only.low, only.high) == pytest.approx((0.9, 1.0))
+def test_a_run_leaves_a_summary_that_matches_what_happened(churn_run: Path) -> None:
+    s = json.loads((churn_run / SUMMARY).read_text())
+    assert (s["target"], s["metric"], s["higher_is_better"]) == ("churned", "roc_auc", True)
+    assert s["split"]["strategy"] == "random" and s["split"]["reasons"]
+    assert [w["column"] for w in s["withheld"]] == ["exit_survey"]
+    assert [(a["number"], a["status"]) for a in s["attempts"]] == [(1, "failed"), (2, "scored")]
+    assert s["best"] == 2 and s["beats_baselines"] is True
+    assert s["stopped"] == "the model had nothing better to try"
+    assert s["attempts"][1]["value"] == pytest.approx(0.9347, abs=1e-4)
 
 
-def test_a_score_of_one_lands_in_the_last_bin() -> None:
-    cal = calibration(np.array([True]), np.array([1.0]), bins=4)
-    assert cal.bins[0].low == 0.75
+def test_the_report_states_the_result_the_evaluation_and_what_was_withheld(churn_run: Path) -> None:
+    text = render(churn_run)
+    lines = text.splitlines()
+    assert lines[0] == "# Predicting `churned`"
+    assert lines[2].startswith(
+        "Best experiment: attempt 2 with roc_auc 0.9347 on the held-out rows (higher is better). "
+        "It beats every baseline."
+    )
+    assert any(line.startswith("- Split: random, ") and "seed" in line for line in lines)
+    assert any(line.startswith("| `exit_survey` | ") for line in lines)
+    assert "| 1 | failed |  | " in text and "| 2 (best) | scored | 0.9347 | " in text
+    assert "2 experiments, 1 scored. Tokens: 0 in, 0 out." in lines
+    # The best script is shown as it was run.
+    script = (churn_run / "attempt_02" / "experiment.py").read_text().rstrip()
+    assert f"```python\n{script}\n```" in text
+    assert "## What this does not show" in lines
+    assert sum(line.startswith("| ") for line in lines) >= 8
 
 
-@pytest.mark.parametrize("score", [np.array([]), np.array([1.2]), np.array([-0.1])])
-def test_calibration_refuses_scores_it_cannot_read(score: np.ndarray) -> None:
-    with pytest.raises(BaselineError):
-        calibration(np.zeros(len(score), dtype=bool), score)
+def test_a_run_with_no_valid_score_says_so_and_shows_no_script(tmp_path: Path) -> None:
+    chosen = task("homes")
+    run_agent(chosen.table(0), chosen.target, ScriptedProvider([BROKEN, "STOP"]), workdir=tmp_path)
+    text = render(tmp_path)
+    assert "No experiment produced a valid score." in text
+    assert "## The best script" not in text and "Nothing was withheld." in text
 
 
-def _data() -> tuple[np.ndarray, np.ndarray, list[object]]:
-    rng = np.random.default_rng(0)
-    n = 600
-    region = [("north", "south", "east")[i % 3] for i in range(n)]
-    positive = rng.random(n) < 0.4
-    # Good scores everywhere except "east", where the score is noise.
-    score = np.where(positive, rng.uniform(0.4, 1.0, n), rng.uniform(0.0, 0.6, n))
-    east = np.array([r == "east" for r in region])
-    score[east] = rng.random(east.sum())
-    return positive, score, region
+def test_a_missing_script_is_reported_not_invented(tmp_path: Path) -> None:
+    chosen = task("homes")
+    run_agent(chosen.table(0), chosen.target, reference_provider(chosen), workdir=tmp_path)
+    (tmp_path / "attempt_01" / "experiment.py").unlink()
+    assert "`experiment.py` is no longer in the run folder." in render(tmp_path)
 
 
-def test_a_slice_where_the_model_fails_is_flagged_first() -> None:
-    positive, score, region = _data()
-    overall, found = slices({"region": region}, positive, score, roc_auc)
-    assert found[0].value == "east"
-    assert found[0].flagged
-    assert found[0].score is not None and found[0].score < overall - 0.05
-    assert [s.flagged for s in found[1:]] == [False, False]
+def test_folders_without_a_finished_run_are_refused(tmp_path: Path) -> None:
+    with pytest.raises(ReportError, match=r"no summary\.json"):
+        render(tmp_path)
+    (tmp_path / SUMMARY).write_text('{"target": "y"}')
+    with pytest.raises(ReportError, match="not a run summary"):
+        render(tmp_path)
 
 
-def test_small_slices_are_listed_but_never_flagged() -> None:
-    positive, score, region = _data()
-    region = list(region)
-    for i in range(10):
-        region[i * 3 + 2] = "tiny"  # ten "east" rows renamed
-    _, found = slices({"region": region}, positive, score, roc_auc)
-    tiny = next(s for s in found if s.value == "tiny")
-    assert tiny.rows == 10
-    assert not tiny.flagged
-
-
-def test_a_slice_with_one_class_has_no_score() -> None:
-    positive = np.array([True, False, True, True])
-    score = np.array([0.9, 0.1, 0.8, 0.7])
-    _, found = slices({"g": ["a", "a", "b", "b"]}, positive, score, roc_auc)
-    b = next(s for s in found if s.value == "b")
-    assert b.score is None
-    assert not b.flagged
-    assert found[-1] is b
-
-
-def test_lower_is_better_metrics_flag_higher_errors() -> None:
-    y = np.array([1.0, 2.0, 3.0, 4.0] * 20)
-    predicted = y.copy()
-    groups = ["ok", "bad"] * 40
-    predicted[1::2] += 1.0
-    _, found = slices({"g": groups}, y, predicted, mae, higher_is_better=False)
-    assert (found[0].value, found[0].flagged) == ("bad", True)
-
-
-def test_missing_values_form_their_own_slice() -> None:
-    positive, score, _ = _data()
-    column: list[object] = [None if i % 2 else "x" for i in range(len(score))]
-    _, found = slices({"c": column}, positive, score, roc_auc)
-    assert {s.value for s in found} == {"x", "(missing)"}
-
-
-def test_columns_must_match_the_rows() -> None:
-    with pytest.raises(BaselineError, match="2 values for 3 rows"):
-        slices({"c": ["a", "b"]}, np.array([True, False, True]), np.zeros(3), roc_auc)
-
-
-def test_the_report_lists_bins_and_marks_worse_slices() -> None:
-    positive, score, region = _data()
-    cal = calibration(positive, score)
-    overall, found = slices({"region": region}, positive, score, roc_auc)
-    text = format_report(cal, overall, found, "roc_auc")
-    assert text.startswith("Calibration: ECE ")
-    assert "region=east" in text.splitlines()[-3]
-    assert text.count("worse") == 1
+def test_the_command_prints_or_writes_the_report(
+    churn_run: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["report", str(churn_run)]) == 0
+    assert capsys.readouterr().out == render(churn_run)
+    out = tmp_path / "card.md"
+    assert main(["report", str(churn_run), "--out", str(out)]) == 0
+    assert out.read_text() == render(churn_run)
+    assert f"report written to {out}" in capsys.readouterr().out
+    assert main(["report", str(tmp_path / "nothing")]) != 0
+    assert "mlagent: no summary.json" in capsys.readouterr().err

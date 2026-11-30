@@ -14,6 +14,7 @@ and a changelog entry.
 - [ ] **M3 (Dec 9 to 22): the benchmark.** Tabular tasks with leakage traps, scoring
   against baselines, cost and time per task, `mlagent bench`, first published results.
 - [ ] **M4 (Dec 23 to Jan 2): reports.** Model cards, an experiment comparison report and
-  an interactive view of runs.
+  an interactive view of runs. The Markdown report of one run is done (Nov 30);
+  comparing runs and the interactive view are not.
 - [ ] **M5 (Jan 3 to 9): v1.0.** Package published, benchmark results for several models,
   demo video, final design doc and ADRs.

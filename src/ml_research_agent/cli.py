@@ -30,7 +30,7 @@ from ml_research_agent.providers import (
     ProviderError,
     config_from_env,
 )
-from ml_research_agent.report import render
+from ml_research_agent.report import compare, render
 from ml_research_agent.runner import Limits
 
 EXIT_BEATS_BASELINES = 0
@@ -81,7 +81,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     report = commands.add_parser("report", help="write the report of a finished run")
-    report.add_argument("workdir", type=Path, help="the working folder of 'mlagent run'")
+    report.add_argument(
+        "workdir",
+        type=Path,
+        nargs="+",
+        help="the working folder of 'mlagent run'; several folders give a comparison table",
+    )
     report.add_argument("--out", type=Path, help="write the Markdown here instead of printing it")
 
     run = commands.add_parser("run", help="run the agent on one table")
@@ -182,7 +187,7 @@ def main(
         if args.command == "bench":
             return _bench(args, provider, env or os.environ)
         if args.command == "report":
-            text = render(args.workdir)
+            text = render(args.workdir[0]) if len(args.workdir) == 1 else compare(args.workdir)
             if args.out is None:
                 print(text, end="")
             else:

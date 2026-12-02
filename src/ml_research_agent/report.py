@@ -14,6 +14,7 @@ interval on the score), because a model card that only lists strengths is an adv
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -180,4 +181,52 @@ def render(workdir: Path) -> str:
         "- Nothing here checks fairness across groups, drift over time, or cost at "
         "prediction time.",
     ]
+    return "\n".join(lines) + "\n"
+
+
+def compare(workdirs: Sequence[Path]) -> str:
+    """Several finished runs side by side, as a Markdown table.
+
+    One row per run: what it predicted, the metric, the best score against the strongest
+    baseline, and what the run cost in experiments and tokens. Runs are listed in the
+    order given and are not ranked: scores on different targets, metrics or splits are
+    not comparable, and the table says so under itself when the runs differ in those.
+    """
+    if not workdirs:
+        raise ReportError("give at least one run folder")
+    rows = []
+    kinds = set()
+    for workdir in workdirs:
+        path = workdir / SUMMARY
+        try:
+            s = json.loads(path.read_text(encoding="utf-8"))
+            best = next((a for a in s["attempts"] if a["number"] == s["best"]), None)
+            higher = s["higher_is_better"]
+            values = [b["value"] for b in s["baselines"]]
+            bar = (max(values) if higher else min(values)) if values else None
+            kinds.add((s["target"], s["metric"], s["split"]["strategy"], s["split"]["seed"]))
+            scored = sum(a["status"] == "scored" for a in s["attempts"])
+            margin = None if best is None or bar is None else best["value"] - bar
+            rows.append(
+                f"| {workdir.name} | `{s['target']}` | {s['metric']} | "
+                f"{_number(None if best is None else best['value'])} | {_number(bar)} | "
+                f"{'' if margin is None else format(margin if higher else -margin, '+.4f')} | "
+                f"{scored} of {len(s['attempts'])} | "
+                f"{s['input_tokens'] + s['output_tokens']:,} |"
+            )
+        except FileNotFoundError:
+            raise ReportError(f"no {SUMMARY} in {workdir}; run 'mlagent run' there first") from None
+        except (json.JSONDecodeError, KeyError, TypeError) as err:
+            raise ReportError(f"{path} is not a run summary: {err!r}") from None
+    lines = [
+        "| Run | Target | Metric | Best | Best baseline | Better by | Scored | Tokens |",
+        "|---|---|---|---|---|---|---|---|",
+        *rows,
+    ]
+    if len(kinds) > 1:
+        lines += [
+            "",
+            "These runs differ in target, metric or split, so their scores are not comparable "
+            "with each other. Compare each with its own baseline.",
+        ]
     return "\n".join(lines) + "\n"

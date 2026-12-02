@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `mlagent report` with several run folders prints a comparison table, each run
+  against its own strongest baseline.
 - `mlagent report`: a Markdown report of a finished run, read from the run folder. Runs
   now also write `summary.json` (split, withheld columns, baselines, attempts).
 - `mlagent bench --trap-cost`: scores a careless script with each trap column

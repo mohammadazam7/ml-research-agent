@@ -88,3 +88,37 @@ def test_the_command_prints_or_writes_the_report(
     assert f"report written to {out}" in capsys.readouterr().out
     assert main(["report", str(tmp_path / "nothing")]) != 0
     assert "mlagent: no summary.json" in capsys.readouterr().err
+
+
+def test_several_runs_are_put_side_by_side_against_their_own_baselines(
+    churn_run: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from ml_research_agent.report import compare
+
+    homes = task("homes")
+    run_agent(homes.table(0), homes.target, reference_provider(homes), workdir=tmp_path / "homes")
+    nothing = tmp_path / "nothing-scored"
+    run_agent(homes.table(0), homes.target, ScriptedProvider([BROKEN, "STOP"]), workdir=nothing)
+
+    text = compare([churn_run, tmp_path / "homes", nothing])
+    lines = text.splitlines()
+    assert lines[0].startswith("| Run | Target | Metric | Best | Best baseline | Better by |")
+    churn = [cell.strip() for cell in lines[2].split("|")]
+    assert churn[2:5] == ["`churned`", "roc_auc", "0.9347"]
+    assert float(churn[6]) == pytest.approx(0.9347 - float(churn[5]), abs=1e-4)
+    assert churn[7] == "1 of 2"
+    # For an error metric, lower is better, and "better by" is still positive.
+    price = [cell.strip() for cell in lines[3].split("|")]
+    assert price[3] in {"mae", "rmse"} and float(price[4]) < float(price[5])
+    assert price[6].startswith("+")
+    failed = [cell.strip() for cell in lines[4].split("|")]
+    assert (failed[4], failed[6], failed[7]) == ("", "", "0 of 1")
+    assert lines[-1].endswith("Compare each with its own baseline.")
+
+    same = compare([tmp_path / "homes", tmp_path / "homes"])
+    assert "not comparable" not in same
+
+    assert main(["report", str(churn_run), str(tmp_path / "homes")]) == 0
+    assert capsys.readouterr().out == compare([churn_run, tmp_path / "homes"])
+    with pytest.raises(ReportError, match=r"no summary\.json"):
+        compare([churn_run, tmp_path / "missing"])

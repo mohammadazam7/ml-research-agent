@@ -217,3 +217,29 @@ def test_bench_command_reports_the_trap_cost_without_a_model(
     assert rows[0].startswith("| Task | Trap | Metric | Honest reference |")
     assert [row.split("|")[1].strip() for row in rows[2:]] == ["churn", "readmissions"]
     assert "| 1.0000 | +0." in rows[2]
+
+
+def test_trap_cost_over_seeds_reports_the_mean_and_the_range(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from ml_research_agent.benchmark import TrapCost, format_trap_cost_seeds, trap_cost
+
+    code = main(["bench", "--trap-cost", "--seeds", "3", "--workdir", str(tmp_path / "work")])
+    rows = capsys.readouterr().out.splitlines()
+    assert code == 0 and rows[0].startswith("| Task | Trap | Metric | Seeds |")
+    churn = [cell.strip() for cell in rows[2].split("|")]
+    readmissions = [cell.strip() for cell in rows[3].split("|")]
+    assert churn[1:5] == ["churn", "exit_survey", "roc_auc", "3 of 3"]
+    assert churn[6] == "1.0000" and float(churn[8]) > 0.02  # worth something on every seed
+    assert float(churn[8]) <= float(churn[7]) <= float(churn[9])
+    assert abs(float(readmissions[7])) < 0.01 and float(readmissions[9]) < 0.01
+    # The table is the per-seed results, summarised.
+    per_seed = [trap_cost(tmp_path / f"s{seed}", seed=seed) for seed in range(3)]
+    gaps = [costs[0].inflation for costs in per_seed]
+    assert float(churn[7]) == pytest.approx(sum(gaps) / 3, abs=1e-4)  # type: ignore[arg-type]
+    assert format_trap_cost_seeds(per_seed).splitlines() == rows
+
+    failed = TrapCost("churn", ("exit_survey",), "roc_auc", 0.9, None)
+    assert "| 0 of 2 | | failed |" in format_trap_cost_seeds([[failed], [failed]])
+    with pytest.raises(ValueError, match="no trap costs"):
+        format_trap_cost_seeds([])

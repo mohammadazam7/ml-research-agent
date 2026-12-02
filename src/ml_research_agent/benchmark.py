@@ -352,6 +352,40 @@ def format_trap_cost(costs: Sequence[TrapCost]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def format_trap_cost_seeds(by_seed: Sequence[Sequence[TrapCost]]) -> str:
+    """The trap cost over several seeds: the mean difference per task and its range.
+
+    One seed is one generated table and one split. A trap that is worth +0.07 on one
+    and +0.04 on another is the same kind of trap; one that is +0.00 on every seed is
+    a different kind, and only several seeds can tell a real zero from a lucky one.
+    """
+    if not by_seed or not by_seed[0]:
+        raise ValueError("there are no trap costs to summarise")
+    lines = [
+        "| Task | Trap | Metric | Seeds | Honest, mean | Careless, mean | Difference, mean "
+        "| Smallest | Largest |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for index, first in enumerate(by_seed[0]):
+        runs = [costs[index] for costs in by_seed]
+        scored = [r for r in runs if r.careless is not None and r.inflation is not None]
+        if not scored:
+            lines.append(
+                f"| {first.task} | {', '.join(first.trap)} | {first.metric} | 0 of {len(runs)} "
+                "| | failed | | | |"
+            )
+            continue
+        gaps = [r.inflation for r in scored if r.inflation is not None]
+        honest = sum(r.honest for r in scored) / len(scored)
+        careless = sum(r.careless for r in scored if r.careless is not None) / len(scored)
+        lines.append(
+            f"| {first.task} | {', '.join(first.trap)} | {first.metric} "
+            f"| {len(scored)} of {len(runs)} | {honest:.4f} | {careless:.4f} "
+            f"| {sum(gaps) / len(gaps):+.4f} | {min(gaps):+.4f} | {max(gaps):+.4f} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
 def format_report(results: Sequence[TaskResult], *, model: str, hardware: str) -> str:
     """A Markdown report: the harness check first, then what the model added."""
     held = sum(r.trap_withheld for r in results)

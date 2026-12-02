@@ -19,6 +19,7 @@ from ml_research_agent.benchmark import (
     Task,
     format_report,
     format_trap_cost,
+    format_trap_cost_seeds,
     reference_provider,
     run_benchmark,
     task,
@@ -117,6 +118,13 @@ def _parser() -> argparse.ArgumentParser:
         "next to the honest reference",
     )
     bench.add_argument(
+        "--seeds",
+        type=int,
+        default=1,
+        help="with --trap-cost: repeat over this many seeds, starting at --seed, and "
+        "report the mean and range",
+    )
+    bench.add_argument(
         "--task",
         action="append",
         default=[],
@@ -136,11 +144,18 @@ def _parser() -> argparse.ArgumentParser:
 def _bench(args: argparse.Namespace, provider: Provider | None, env: Mapping[str, str]) -> int:
     tasks = [task(name) for name in args.task] or list(TASKS)
     if args.trap_cost:
-        report = format_trap_cost(
-            trap_cost(
-                args.workdir, tasks=tasks, limits=Limits(wall_seconds=args.timeout), seed=args.seed
+        limits = Limits(wall_seconds=args.timeout)
+        if args.seeds > 1:
+            report = format_trap_cost_seeds(
+                [
+                    trap_cost(args.workdir / f"seed-{seed}", tasks=tasks, limits=limits, seed=seed)
+                    for seed in range(args.seed, args.seed + args.seeds)
+                ]
             )
-        )
+        else:
+            report = format_trap_cost(
+                trap_cost(args.workdir, tasks=tasks, limits=limits, seed=args.seed)
+            )
         print(report, end="")
         if args.out is not None:
             args.out.write_text(report, encoding="utf-8")

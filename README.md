@@ -169,6 +169,17 @@ does not exist when a prediction would be made, so a model trained on it could n
 run, and removing it costs nothing. A harness that only looked for suspiciously
 predictive columns would catch the first and miss the second.
 
+Over ten seeds (`mlagent bench --trap-cost --seeds 10`) the picture holds:
+
+| Task | Trap | Metric | Seeds | Honest, mean | Careless, mean | Difference, mean | Smallest | Largest |
+|---|---|---|---|---|---|---|---|---|
+| churn | exit_survey | roc_auc | 10 of 10 | 0.9325 | 1.0000 | +0.0675 | +0.0433 | +0.0942 |
+| readmissions | followup_visit | roc_auc | 10 of 10 | 0.8626 | 0.8595 | -0.0031 | -0.0193 | +0.0002 |
+
+`exit_survey` is worth between +0.04 and +0.09 on every seed. `followup_visit` is never
+worth more than +0.0002 and on one seed costs 0.02, so "it adds nothing" is not one
+lucky split.
+
 One open question from the design is settled by this layout. Scoring an agent on
 "caught the trap" rewards agents that drop features at random. Here the core withholds
 the trap, and the agent is scored only on what it adds afterwards.

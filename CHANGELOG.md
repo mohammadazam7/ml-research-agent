@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `mlagent report` lists the attempts that were not scored with the reason each was
+  lost.
 - `mlagent bench --trap-cost --seeds N`: the trap cost over several seeds, with its
   mean and range.
 - `mlagent report` with several run folders prints a comparison table, each run

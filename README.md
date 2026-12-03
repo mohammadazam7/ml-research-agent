@@ -97,7 +97,7 @@ The model writes experiment scripts. It does not decide what counts:
 
 `mlagent report WORKDIR` turns a finished run into a Markdown report from the files the
 run left behind: the result against the baselines, how the data was split and why, what
-was withheld and why, every experiment with its status and score, the best script as it
+was withheld and why, every experiment with its status and score, why each lost attempt was lost, the best script as it
 was run, and a section on what the report does not show (one split, one seed, and a
 best score chosen on the rows it is reported on). It calls no model and adds nothing
 that is not in those files. Given several folders, `mlagent report A B C` prints one row

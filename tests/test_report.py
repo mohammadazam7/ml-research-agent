@@ -122,3 +122,33 @@ def test_several_runs_are_put_side_by_side_against_their_own_baselines(
     assert capsys.readouterr().out == compare([churn_run, tmp_path / "homes"])
     with pytest.raises(ReportError, match=r"no summary\.json"):
         compare([churn_run, tmp_path / "missing"])
+
+
+def test_the_report_says_why_each_lost_attempt_was_lost(churn_run: Path, tmp_path: Path) -> None:
+    summary = json.loads((churn_run / SUMMARY).read_text())
+    failed, scored = summary["attempts"]
+    assert scored["feedback"] is None
+    assert failed["feedback"] and "\n" not in failed["feedback"] and len(failed["feedback"]) <= 240
+    text = render(churn_run)
+    assert "## Attempts that were not scored" in text
+    assert f"- Attempt 1 (failed): {failed['feedback']}" in text
+
+    # A run where everything was scored has no such section.
+    homes = task("homes")
+    run_agent(homes.table(0), homes.target, reference_provider(homes), workdir=tmp_path)
+    assert "Attempts that were not scored" not in render(tmp_path)
+
+    # Summaries written before the reason was kept still render.
+    for attempt in summary["attempts"]:
+        del attempt["feedback"]
+    (tmp_path / SUMMARY).write_text(json.dumps(summary))
+    (tmp_path / "attempt_02").mkdir(exist_ok=True)
+    assert "- Attempt 1 (failed): no reason was recorded" in render(tmp_path)
+
+
+def test_long_and_multi_line_feedback_is_cut_to_its_first_line() -> None:
+    from ml_research_agent.report import _first_line
+
+    assert _first_line("\n\n  The script failed.\nTraceback...\n") == "The script failed."
+    assert _first_line("x" * 500) == "x" * 237 + "..."
+    assert _first_line("") == ""

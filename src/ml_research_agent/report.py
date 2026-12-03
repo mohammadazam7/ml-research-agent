@@ -62,6 +62,8 @@ def summary(result: Result, target: str) -> dict[str, Any]:
                 "value": a.value,
                 "seconds": a.seconds,
                 "run_id": a.run_id,
+                # What the model was told when the attempt was not scored: the reason.
+                "feedback": None if a.status == "scored" else _first_line(a.feedback),
             }
             for a in result.attempts
         ],
@@ -71,6 +73,12 @@ def summary(result: Result, target: str) -> dict[str, Any]:
         "input_tokens": result.input_tokens,
         "output_tokens": result.output_tokens,
     }
+
+
+def _first_line(text: str, limit: int = 240) -> str:
+    """The first line of ``text`` that says something, cut to ``limit`` characters."""
+    line = next((part.strip() for part in text.splitlines() if part.strip()), "")
+    return line if len(line) <= limit else line[: limit - 3] + "..."
 
 
 def write_summary(result: Result, target: str, workdir: Path) -> Path:
@@ -161,6 +169,13 @@ def render(workdir: Path) -> str:
         f"{len(attempts)} experiment{'' if len(attempts) == 1 else 's'}, {scored} scored. "
         f"Tokens: {s['input_tokens']:,} in, {s['output_tokens']:,} out.",
     ]
+
+    lost = [a for a in attempts if a["status"] != "scored"]
+    if lost:
+        lines += ["", "## Attempts that were not scored", ""]
+        for a in lost:
+            reason = a.get("feedback") or "no reason was recorded"
+            lines.append(f"- Attempt {a['number']} ({a['status']}): {reason}")
 
     if best is not None:
         script = workdir / f"attempt_{best['number']:02d}" / "experiment.py"

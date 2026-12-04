@@ -152,3 +152,25 @@ def test_long_and_multi_line_feedback_is_cut_to_its_first_line() -> None:
     assert _first_line("\n\n  The script failed.\nTraceback...\n") == "The script failed."
     assert _first_line("x" * 500) == "x" * 237 + "..."
     assert _first_line("") == ""
+
+
+def test_the_spread_of_scored_attempts_is_shown_when_there_are_three(tmp_path: Path) -> None:
+    from ml_research_agent.benchmark import HEADER as H
+
+    homes = task("homes")
+    good = f"```python\n{homes.reference}```"
+    mean_only = (
+        f"```python\n{H}\nwrite(np.full(int(test.sum()), column('price')[train].mean()))\n```"
+    )
+    provider = ScriptedProvider([good, mean_only, good, "STOP"])
+    run_agent(homes.table(0), homes.target, provider, workdir=tmp_path)
+    s = json.loads((tmp_path / SUMMARY).read_text())
+    values = sorted(a["value"] for a in s["attempts"] if a["status"] == "scored")
+    assert len(values) == 3
+    text = render(tmp_path)
+    # An error metric: lower is better, so the worst is the largest value.
+    assert f"ranged from {values[-1]:.4f} to {values[0]:.4f}, median {values[1]:.4f}" in text
+
+
+def test_no_spread_line_with_fewer_than_three_scored_attempts(churn_run: Path) -> None:
+    assert "Scored attempts ranged" not in render(churn_run)

@@ -164,6 +164,24 @@ def render(workdir: Path) -> str:
             f"| {run} |"
         )
     scored = sum(a["status"] == "scored" for a in attempts)
+    values = sorted(
+        a["value"] for a in attempts if a["status"] == "scored" and a["value"] is not None
+    )
+    if len(values) >= 3:
+        middle = (
+            values[len(values) // 2]
+            if len(values) % 2
+            else (values[len(values) // 2 - 1] + values[len(values) // 2]) / 2
+        )
+        worst, best_value = (
+            (values[0], values[-1]) if s["higher_is_better"] else (values[-1], values[0])
+        )
+        lines += [
+            "",
+            f"Scored attempts ranged from {worst:.4f} to {best_value:.4f}, median {middle:.4f}. "
+            "The gap between the best and the median is an upper bound on how much of the "
+            "best score could be luck in choosing among attempts on the same rows.",
+        ]
     lines += [
         "",
         f"{len(attempts)} experiment{'' if len(attempts) == 1 else 's'}, {scored} scored. "

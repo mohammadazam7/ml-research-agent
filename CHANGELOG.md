@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `mlagent report` gives the range and median of the scored attempts, as an upper bound
+  on how much of the best score could be selection luck.
 - `mlagent report` lists the attempts that were not scored with the reason each was
   lost.
 - `mlagent bench --trap-cost --seeds N`: the trap cost over several seeds, with its

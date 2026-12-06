@@ -72,6 +72,7 @@ def summary(result: Result, target: str) -> dict[str, Any]:
         "stopped": result.stopped,
         "input_tokens": result.input_tokens,
         "output_tokens": result.output_tokens,
+        "best_interval": None if result.best_interval is None else list(result.best_interval),
     }
 
 
@@ -119,6 +120,12 @@ def render(workdir: Path) -> str:
             f"held-out rows ({direction} is better). It {verdict} every baseline. "
             f"The run stopped because {s['stopped']}."
         )
+        interval = s.get("best_interval")
+        if interval is not None:
+            lines.append(
+                f"Resampling the held-out rows puts that score between {interval[0]:.4f} and "
+                f"{interval[1]:.4f} (95% bootstrap interval)."
+            )
 
     by = f" on `{split['column']}`" if split["column"] else ""
     lines += [
@@ -207,7 +214,11 @@ def render(workdir: Path) -> str:
         "",
         "## What this does not show",
         "",
-        "- One split and one seed. The score has no interval; a different split would move it.",
+        "- One split and one seed. The bootstrap interval covers which rows were held out, "
+        "not a different way of splitting them, which would move the score too."
+        if s.get("best_interval") is not None
+        else "- One split and one seed. The score has no interval; a different split would "
+        "move it.",
         "- The best attempt was chosen on the same held-out rows it is reported on, so the "
         "score is optimistic by an amount that grows with the number tried "
         f"({len(attempts)} here).",

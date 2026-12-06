@@ -87,6 +87,8 @@ class Result:
     stopped: str
     input_tokens: int
     output_tokens: int
+    # Bootstrap interval of the best score over the held-out rows.
+    best_interval: tuple[float, float] | None = None
 
     @property
     def metric(self) -> str:
@@ -229,6 +231,11 @@ def run_agent(
         )
 
     beats = best is not None and best.value is not None and _better(best.value, bar, higher)
+    interval = (
+        None
+        if best is None
+        else judge.interval(workdir / f"attempt_{best.number:02d}" / PREDICTIONS_FILE)
+    )
     result = Result(
         plan=chosen,
         leakage=report,
@@ -240,6 +247,7 @@ def run_agent(
         stopped=stopped,
         input_tokens=used_in,
         output_tokens=used_out,
+        best_interval=interval,
     )
     write_summary(result, target, workdir)
     return result

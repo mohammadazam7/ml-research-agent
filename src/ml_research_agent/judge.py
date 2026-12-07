@@ -213,3 +213,43 @@ class Judge:
         except BaselineError as error:
             return invalid(str(error))
         return Verdict(True, self.metric, value)
+
+    def interval(
+        self, predictions: Path, *, resamples: int = 1000, seed: int = 0, level: float = 0.95
+    ) -> tuple[float, float] | None:
+        """A bootstrap interval for the score of a valid predictions file.
+
+        The held-out rows are resampled with replacement ``resamples`` times and the
+        metric recomputed on each sample; the interval is the central ``level`` share of
+        those scores. It measures how much the score depends on which rows happened to
+        be held out, not how much it would move under a different split strategy.
+        ``None`` when the file is not valid.
+        """
+        if not self.score(predictions).valid:
+            return None
+        raw = json.loads(predictions.read_text(encoding="utf-8"))
+        rng = np.random.default_rng(seed)
+        n = len(raw)
+        if self.metric == "macro_f1":
+            labels = np.array(raw, dtype=object)
+        else:
+            numbers = np.array(raw, dtype=float)
+        values = []
+        for _ in range(resamples):
+            rows = rng.integers(0, n, n)
+            truth = self._truth[rows]
+            if self.metric == "macro_f1":
+                values.append(macro_f1(truth, labels[rows], self.classes))
+            elif self.metric == "mae":
+                values.append(mae(truth, numbers[rows]))
+            else:
+                metric = roc_auc if self.metric == "roc_auc" else average_precision
+                try:
+                    values.append(metric(truth == self.positive, numbers[rows]))
+                except BaselineError:
+                    continue  # a sample with one class has no score; skip it
+        if not values:
+            return None
+        tail = (1 - level) / 2 * 100
+        low, high = np.percentile(values, [tail, 100 - tail])
+        return float(low), float(high)

@@ -212,3 +212,26 @@ def test_the_assignment_says_what_to_predict_and_how_it_is_scored() -> None:
     assert "`usage` (numeric), `plan` (categorical)" in text
     assert "Metric: roc_auc (higher is better), computed by the judge" in text
     assert f"higher meaning more likely `{judge.positive}`" in text
+
+
+def test_the_interval_brackets_the_score_and_is_none_when_invalid(tmp_path: Path) -> None:
+    judge, _ = _judge(_churn(), "churned")
+    rng = np.random.default_rng(5)
+    truth = (judge._truth == judge.positive).astype(float)
+    noisy = _write(tmp_path, (truth + rng.normal(scale=0.8, size=judge.test_rows)).tolist())
+    value = judge.score(noisy).value
+    interval = judge.interval(noisy, resamples=300)
+    assert interval is not None and value is not None
+    low, high = interval
+    assert 0.5 < low < value < high < 1.0
+    assert judge.interval(noisy, resamples=300) == interval  # seeded
+    assert judge.interval(_write(tmp_path, [1.0])) is None
+
+
+def test_the_interval_of_a_perfect_regression_is_a_point(tmp_path: Path) -> None:
+    judge, _ = _judge(_prices(), "price")
+    exact = _write(tmp_path, judge._truth.tolist())
+    assert judge.interval(exact, resamples=50) == (0.0, 0.0)
+    labels, _ = _judge(_species(), "species")
+    named = _write(tmp_path, [str(v) for v in labels._truth])
+    assert labels.interval(named, resamples=50) == (1.0, 1.0)

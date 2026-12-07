@@ -109,6 +109,8 @@ are not ranked, and the table says so when they differ in target, metric or spli
 
 Best experiment: attempt 1 with roc_auc 0.9347 on the held-out rows (higher is better).
 It beats every baseline. The run stopped because the model had nothing better to try.
+Resampling the held-out rows puts that score between 0.9021 and 0.9605 (95% bootstrap
+interval).
 
 ## How it was evaluated
 
@@ -117,6 +119,13 @@ It beats every baseline. The run stopped because the model had nothing better to
 - Why: no time or entity column found: a seeded random split, stratified by the target.
 - 960 training rows and 240 test rows.
 ```
+
+The interval comes from 1,000 resamples of the held-out rows with a fixed seed, computed
+by the judge, which is the only part of the code that holds the test targets. It says
+how much the score depends on which rows were held out, not what a different split
+would give. On the homes task the reference script's error is 50,256 with an interval
+of 45,332 to 55,394, and the linear baseline's 57,970 lies just outside it: a lead, but
+not a wide one.
 
 ## Benchmark
 

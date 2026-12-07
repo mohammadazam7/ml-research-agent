@@ -174,3 +174,16 @@ def test_the_spread_of_scored_attempts_is_shown_when_there_are_three(tmp_path: P
 
 def test_no_spread_line_with_fewer_than_three_scored_attempts(churn_run: Path) -> None:
     assert "Scored attempts ranged" not in render(churn_run)
+
+
+def test_the_best_score_comes_with_a_bootstrap_interval(churn_run: Path, tmp_path: Path) -> None:
+    s = json.loads((churn_run / SUMMARY).read_text())
+    low, high = s["best_interval"]
+    assert low < s["attempts"][1]["value"] < high
+    text = render(churn_run)
+    assert f"between {low:.4f} and {high:.4f} (95% bootstrap interval)" in text
+    assert "The score has no interval" not in text
+    # Summaries written before the interval existed still render, with the old caveat.
+    del s["best_interval"]
+    (tmp_path / SUMMARY).write_text(json.dumps(s))
+    assert "The score has no interval" in render(tmp_path)

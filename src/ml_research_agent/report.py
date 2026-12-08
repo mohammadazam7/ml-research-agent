@@ -126,6 +126,20 @@ def render(workdir: Path) -> str:
                 f"Resampling the held-out rows puts that score between {interval[0]:.4f} and "
                 f"{interval[1]:.4f} (95% bootstrap interval)."
             )
+            scored = [b for b in baselines if b["value"] is not None]
+            if scored:
+                pick = max if s["higher_is_better"] else min
+                strongest = pick(scored, key=lambda b: b["value"])
+                inside = interval[0] <= strongest["value"] <= interval[1]
+                lines.append(
+                    f"The strongest baseline, {strongest['baseline']} at {strongest['value']:.4f}, "
+                    + (
+                        "lies inside that interval, so the lead could come from which rows "
+                        "were held out."
+                        if inside
+                        else "lies outside it."
+                    )
+                )
 
     by = f" on `{split['column']}`" if split["column"] else ""
     lines += [

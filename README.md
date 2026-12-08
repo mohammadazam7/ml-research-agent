@@ -110,7 +110,7 @@ are not ranked, and the table says so when they differ in target, metric or spli
 Best experiment: attempt 1 with roc_auc 0.9347 on the held-out rows (higher is better).
 It beats every baseline. The run stopped because the model had nothing better to try.
 Resampling the held-out rows puts that score between 0.9021 and 0.9605 (95% bootstrap
-interval).
+interval). The strongest baseline, linear at 0.5920, lies outside it.
 
 ## How it was evaluated
 
@@ -125,7 +125,9 @@ by the judge, which is the only part of the code that holds the test targets. It
 how much the score depends on which rows were held out, not what a different split
 would give. On the homes task the reference script's error is 50,256 with an interval
 of 45,332 to 55,394, and the linear baseline's 57,970 lies just outside it: a lead, but
-not a wide one.
+not a wide one. The report says which side of the interval the strongest baseline
+falls on, and when it falls inside, that the lead could come from which rows were
+held out.
 
 ## Benchmark
 

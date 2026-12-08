@@ -187,3 +187,15 @@ def test_the_best_score_comes_with_a_bootstrap_interval(churn_run: Path, tmp_pat
     del s["best_interval"]
     (tmp_path / SUMMARY).write_text(json.dumps(s))
     assert "The score has no interval" in render(tmp_path)
+
+
+def test_the_report_says_whether_the_strongest_baseline_is_inside_the_interval(
+    churn_run: Path, tmp_path: Path
+) -> None:
+    s = json.loads((churn_run / SUMMARY).read_text())
+    assert "lies outside it." in render(churn_run)
+    low, high = s["best_interval"]
+    strongest = max((b for b in s["baselines"] if b["value"] is not None), key=lambda b: b["value"])
+    strongest["value"] = (low + high) / 2
+    (tmp_path / SUMMARY).write_text(json.dumps(s))
+    assert "lies inside that interval, so the lead could come from" in render(tmp_path)

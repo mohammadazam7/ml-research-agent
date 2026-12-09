@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The report says whether the strongest baseline lies inside the best score's bootstrap
+  interval.
 - A 95% bootstrap interval for the best score over the held-out rows, computed by the
   judge, saved in the summary and stated in the report.
 - `mlagent report` gives the range and median of the scored attempts, as an upper bound

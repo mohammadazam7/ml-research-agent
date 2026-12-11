@@ -245,7 +245,8 @@ def render(workdir: Path) -> str:
 def compare(workdirs: Sequence[Path]) -> str:
     """Several finished runs side by side, as a Markdown table.
 
-    One row per run: what it predicted, the metric, the best score against the strongest
+    One row per run: what it predicted, the metric, the best score with its bootstrap
+    interval (blank for runs saved before intervals existed) against the strongest
     baseline, and what the run cost in experiments and tokens. Runs are listed in the
     order given and are not ranked: scores on different targets, metrics or splits are
     not comparable, and the table says so under itself when the runs differ in those.
@@ -265,9 +266,12 @@ def compare(workdirs: Sequence[Path]) -> str:
             kinds.add((s["target"], s["metric"], s["split"]["strategy"], s["split"]["seed"]))
             scored = sum(a["status"] == "scored" for a in s["attempts"])
             margin = None if best is None or bar is None else best["value"] - bar
+            interval = s.get("best_interval")
+            spread = "" if interval is None else f"{interval[0]:.4f} to {interval[1]:.4f}"
             rows.append(
                 f"| {workdir.name} | `{s['target']}` | {s['metric']} | "
-                f"{_number(None if best is None else best['value'])} | {_number(bar)} | "
+                f"{_number(None if best is None else best['value'])} | {spread} | "
+                f"{_number(bar)} | "
                 f"{'' if margin is None else format(margin if higher else -margin, '+.4f')} | "
                 f"{scored} of {len(s['attempts'])} | "
                 f"{s['input_tokens'] + s['output_tokens']:,} |"
@@ -277,8 +281,9 @@ def compare(workdirs: Sequence[Path]) -> str:
         except (json.JSONDecodeError, KeyError, TypeError) as err:
             raise ReportError(f"{path} is not a run summary: {err!r}") from None
     lines = [
-        "| Run | Target | Metric | Best | Best baseline | Better by | Scored | Tokens |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Run | Target | Metric | Best | 95% interval | Best baseline | Better by | Scored "
+        "| Tokens |",
+        "|---|---|---|---|---|---|---|---|---|",
         *rows,
     ]
     if len(kinds) > 1:

@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `mlagent report A B C` shows each run's 95% bootstrap interval next to its best score.
 - The report says whether the strongest baseline lies inside the best score's bootstrap
   interval.
 - A 95% bootstrap interval for the best score over the held-out rows, computed by the

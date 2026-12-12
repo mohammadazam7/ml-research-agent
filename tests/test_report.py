@@ -102,17 +102,21 @@ def test_several_runs_are_put_side_by_side_against_their_own_baselines(
 
     text = compare([churn_run, tmp_path / "homes", nothing])
     lines = text.splitlines()
-    assert lines[0].startswith("| Run | Target | Metric | Best | Best baseline | Better by |")
+    assert lines[0].startswith(
+        "| Run | Target | Metric | Best | 95% interval | Best baseline | Better by |"
+    )
     churn = [cell.strip() for cell in lines[2].split("|")]
     assert churn[2:5] == ["`churned`", "roc_auc", "0.9347"]
-    assert float(churn[6]) == pytest.approx(0.9347 - float(churn[5]), abs=1e-4)
-    assert churn[7] == "1 of 2"
+    low, high = (float(v) for v in churn[5].split(" to "))
+    assert low < 0.9347 < high
+    assert float(churn[7]) == pytest.approx(0.9347 - float(churn[6]), abs=1e-4)
+    assert churn[8] == "1 of 2"
     # For an error metric, lower is better, and "better by" is still positive.
     price = [cell.strip() for cell in lines[3].split("|")]
-    assert price[3] in {"mae", "rmse"} and float(price[4]) < float(price[5])
-    assert price[6].startswith("+")
+    assert price[3] in {"mae", "rmse"} and float(price[4]) < float(price[6])
+    assert price[7].startswith("+")
     failed = [cell.strip() for cell in lines[4].split("|")]
-    assert (failed[4], failed[6], failed[7]) == ("", "", "0 of 1")
+    assert (failed[4], failed[5], failed[7], failed[8]) == ("", "", "", "0 of 1")
     assert lines[-1].endswith("Compare each with its own baseline.")
 
     same = compare([tmp_path / "homes", tmp_path / "homes"])

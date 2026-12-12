@@ -101,8 +101,9 @@ was withheld and why, every experiment with its status and score, why each lost 
 was run, and a section on what the report does not show (one split, one seed, and a
 best score chosen on the rows it is reported on). It calls no model and adds nothing
 that is not in those files. Given several folders, `mlagent report A B C` prints one row
-per run with the best score, the strongest baseline and the margin between them; runs
-are not ranked, and the table says so when they differ in target, metric or split. For the churn task's reference script it begins:
+per run with the best score and its 95% interval, the strongest baseline and the margin
+between them; runs are not ranked, and the table says so when they differ in target,
+metric or split. For the churn task's reference script it begins:
 
 ```text
 # Predicting `churned`

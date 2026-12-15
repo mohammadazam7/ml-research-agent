@@ -203,3 +203,11 @@ def test_the_report_says_whether_the_strongest_baseline_is_inside_the_interval(
     strongest["value"] = (low + high) / 2
     (tmp_path / SUMMARY).write_text(json.dumps(s))
     assert "lies inside that interval, so the lead could come from" in render(tmp_path)
+
+
+def test_report_out_creates_missing_folders(churn_run: Path, tmp_path: Path) -> None:
+    from ml_research_agent.cli import main
+
+    target = tmp_path / "reports" / "december" / "churn.md"
+    assert main(["report", str(churn_run), "--out", str(target)]) == 0
+    assert target.read_text().startswith("# Predicting `churned`")

@@ -39,6 +39,13 @@ EXIT_NO_BETTER = 1
 EXIT_COULD_NOT_RUN = 2
 
 
+def _write(path: Path, text: str) -> None:
+    """Write a report, creating its folder first: ``--out reports/run.md`` should not fail
+    because ``reports`` does not exist yet."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
 def read_table(path: Path) -> pa.Table:
     suffix = path.suffix.lower()
     if suffix == ".csv":
@@ -158,7 +165,7 @@ def _bench(args: argparse.Namespace, provider: Provider | None, env: Mapping[str
             )
         print(report, end="")
         if args.out is not None:
-            args.out.write_text(report, encoding="utf-8")
+            _write(args.out, report)
         return 0
     provider_for: Callable[[Task], Provider]
     if args.reference:
@@ -185,7 +192,7 @@ def _bench(args: argparse.Namespace, provider: Provider | None, env: Mapping[str
     report = format_report(results, model=model, hardware=args.hardware)
     print(report, end="")
     if args.out is not None:
-        args.out.write_text(report, encoding="utf-8")
+        _write(args.out, report)
     # The exit status is about the harness: a trap that reached a script is a failure of
     # this code, whatever the model did.
     return 0 if all(r.trap_withheld for r in results) else 1
@@ -206,7 +213,7 @@ def main(
             if args.out is None:
                 print(text, end="")
             else:
-                args.out.write_text(text, encoding="utf-8")
+                _write(args.out, text)
                 print(f"report written to {args.out}")
             return 0
         table = read_table(args.data)

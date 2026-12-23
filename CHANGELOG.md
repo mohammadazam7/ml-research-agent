@@ -49,3 +49,6 @@ All notable changes to this project are documented here. The format follows
   agree with scikit-learn to 1e-15 on random scores with ties.
 - Project foundation: package layout, CI, contribution and security guides, design doc
   and roadmap.
+
+### Fixed
+- `--out` creates the report's folder if it does not exist, instead of failing.

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -50,6 +51,21 @@ class Limits:
     wall_seconds: float = 300.0
     cpu_seconds: int = 300
     memory_mb: int = 2048
+
+    def __post_init__(self) -> None:
+        if self.wall_seconds <= 0 or self.cpu_seconds < 1 or self.memory_mb < 1:
+            raise ValueError("script limits must be positive")
+
+    @classmethod
+    def for_timeout(cls, seconds: float) -> Limits:
+        """Limits for a wall-clock timeout, with the CPU limit raised to match.
+
+        A script that uses one core for its whole wall time needs that much CPU time;
+        a fixed CPU limit below the timeout would stop it early with a misleading error.
+        """
+        if seconds <= 0:
+            raise ValueError("the timeout must be positive")
+        return cls(wall_seconds=seconds, cpu_seconds=max(cls.cpu_seconds, math.ceil(seconds)))
 
 
 @dataclass(frozen=True)

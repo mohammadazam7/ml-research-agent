@@ -139,3 +139,13 @@ def test_metrics_are_still_required_unless_the_caller_scores_the_run(
     script = _script(tmp_path, "pass")
     assert run_script(script, data).status is Status.BAD_METRICS
     assert run_script(script, data, require_metrics=False).status is Status.OK
+
+
+def test_a_longer_timeout_raises_the_cpu_limit_too() -> None:
+    assert Limits.for_timeout(60).cpu_seconds == 300
+    long = Limits.for_timeout(900.5)
+    assert long.wall_seconds == 900.5 and long.cpu_seconds == 901
+    with pytest.raises(ValueError, match="positive"):
+        Limits.for_timeout(0)
+    with pytest.raises(ValueError, match="positive"):
+        Limits(memory_mb=0)

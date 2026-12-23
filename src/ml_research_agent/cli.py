@@ -151,7 +151,7 @@ def _parser() -> argparse.ArgumentParser:
 def _bench(args: argparse.Namespace, provider: Provider | None, env: Mapping[str, str]) -> int:
     tasks = [task(name) for name in args.task] or list(TASKS)
     if args.trap_cost:
-        limits = Limits(wall_seconds=args.timeout)
+        limits = Limits.for_timeout(args.timeout)
         if args.seeds > 1:
             report = format_trap_cost_seeds(
                 [
@@ -186,7 +186,7 @@ def _bench(args: argparse.Namespace, provider: Provider | None, env: Mapping[str
         args.workdir,
         tasks=tasks,
         budget=Budget(experiments=args.experiments, tokens=args.tokens),
-        limits=Limits(wall_seconds=args.timeout),
+        limits=Limits.for_timeout(args.timeout),
         seed=args.seed,
     )
     report = format_report(results, model=model, hardware=args.hardware)
@@ -224,7 +224,7 @@ def main(
             model,
             workdir=args.workdir,
             budget=Budget(experiments=args.experiments, tokens=args.tokens),
-            limits=Limits(wall_seconds=args.timeout),
+            limits=Limits.for_timeout(args.timeout),
             keep=args.keep,
         )
     # ValueError covers unreadable files and the profile, plan and baseline errors.

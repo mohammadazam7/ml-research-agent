@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ml-research-agent"
-version = "0.0.1"
+version = "1.0.0"
 description = "An open-source AI agent that runs machine learning projects end to end: plans experiments, trains and compares models, checks for leakage and calibration, and writes an honest model card."
 readme = "README.md"
 requires-python = ">=3.11"

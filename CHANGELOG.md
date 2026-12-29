@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-29
+
+First stable release: profiling, evaluation planning, leakage checks, baselines, the
+sandboxed runner, the agent loop, the benchmark and the run reports. The `mlagent`
+command-line options and the summary file format follow semantic versioning from here.
+
 ### Added
 - `mlagent report A B C` shows each run's 95% bootstrap interval next to its best score.
 - The report says whether the strongest baseline lies inside the best score's bootstrap
@@ -52,3 +58,5 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - `--out` creates the report's folder if it does not exist, instead of failing.
+- `--timeout` raises the CPU-time limit with it, so a busy script given a long timeout is
+  no longer stopped after five minutes; limits of zero or below are refused.

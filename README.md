@@ -6,10 +6,12 @@ and it profiles the data, sets up a leak-free evaluation, trains a baseline and 
 models, tracks every experiment, checks calibration and fairness slices, and writes a
 model card that reports what it found, including what did not work.
 
-> **Status:** milestone 2. The deterministic core (profiling, evaluation plan, leakage
-> checks, baselines, runner, reports) and the agent loop on top of it are built and
-> tested, and the benchmark tasks and `mlagent bench` exist. No model results are shown
-> here until a model has been run on the benchmark.
+> **Status:** 1.0.0. Profiling, evaluation planning, leakage checks, baselines, the
+> sandboxed runner, the agent loop, the benchmark tasks with `mlagent bench`, and the
+> run report and comparison of runs (`mlagent report`) with bootstrap intervals. No
+> model results are published here yet: they will be added once models have been run
+> on the benchmark. An interactive view of runs and a package on PyPI are not part
+> of 1.0; see the [roadmap](docs/ROADMAP.md).
 
 ## Why
 
@@ -52,7 +54,7 @@ flowchart LR
 ## Using it
 
 ```bash
-pip install git+https://github.com/mohammadazam7/ml-research-agent
+pip install git+https://github.com/mohammadazam7/ml-research-agent@v1.0.0
 export MLAGENT_BASE_URL=http://localhost:11434/v1   # any OpenAI-compatible endpoint
 export MLAGENT_MODEL=<model name>
 export MLAGENT_API_KEY=<key>                        # not needed for a local server
